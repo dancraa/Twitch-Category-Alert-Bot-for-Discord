@@ -67,7 +67,9 @@ export async function runBot({ config, twitch, discord, sleep, now = Date.now, m
       known.lastSeen = t;
       continue;
     }
-    if (known && (known.streamId === stream.id || t - known.lastSeen < cooldownMs)) {
+    // How long the streamer was offline: from the last time they were seen live to the new stream's start.
+    const offlineMs = known ? (Date.parse(stream.started_at) || t) - known.lastSeen : Infinity;
+    if (known && (known.streamId === stream.id || offlineMs < cooldownMs)) {
       // Back within the cooldown (or the stream briefly disappeared): reuse the old alert.
       toResume.push(stream);
       continue;

@@ -68,6 +68,36 @@ test('a quick restart reuses the old alert instead of posting again', async () =
   assert.match(discord.edits[1].payload.content, /is live playing/);
 });
 
+test('a long stream followed by a quick restart reuses the alert', async () => {
+  const config = makeConfig();
+  const world = { streams: [makeStream()] };
+  const discord = fakeDiscord();
+  const run = runner(config, world, discord);
+
+  // Live for 2.5 hours, checked every 30 minutes.
+  for (let minutes = 0; minutes <= 150; minutes += 30) await run(T0 + minutes * MINUTE);
+  // Restarted 10 minutes after the last sighting; noticed by a check 40 minutes later.
+  world.streams = [makeStream({ id: 's2', started_at: new Date(T0 + 160 * MINUTE).toISOString() })];
+  await run(T0 + 200 * MINUTE);
+
+  assert.equal(discord.sent.length, 1);
+  assert.match(discord.edits.at(-1).payload.content, /is live playing/);
+});
+
+test('the offline gap is measured to the new stream start, not to the check', async () => {
+  const config = makeConfig({ RESTART_COOLDOWN_MINUTES: '120' });
+  const world = { streams: [makeStream()] };
+  const discord = fakeDiscord();
+  const run = runner(config, world, discord);
+
+  await run(T0);
+  // Restarted 110 minutes after the last sighting, but only noticed 130 minutes after it.
+  world.streams = [makeStream({ id: 's2', started_at: new Date(T0 + 110 * MINUTE).toISOString() })];
+  await run(T0 + 130 * MINUTE);
+
+  assert.equal(discord.sent.length, 1);
+});
+
 test('a restart after the cooldown gets a new alert', async () => {
   const config = makeConfig({ RESTART_COOLDOWN_MINUTES: '30' });
   const world = { streams: [makeStream()] };
