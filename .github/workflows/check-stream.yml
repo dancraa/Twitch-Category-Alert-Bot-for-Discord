@@ -3,9 +3,21 @@ name: Check Twitch Stream
 on:
   workflow_dispatch:
 
+# Never run two checks at once: both would read the same history and send duplicate alerts.
+concurrency:
+  group: check-stream
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
   run-bot:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write # needed only to delete old history caches
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -15,10 +27,7 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Install dependencies
-        run: npm install axios
-
-      # 1. Restore the hidden notification history
+      # 1. Restore the notification history from the previous run
       - name: Restore cache
         uses: actions/cache/restore@v4
         with:
@@ -27,19 +36,39 @@ jobs:
           restore-keys: |
             bot-state-
 
-      # 2. Run the bot
+      # 2. Run the bot (no dependencies to install: it uses Node's built-in fetch)
       - name: Run script
         env:
           TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
           TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          TWITCH_GAME_ID: ${{ secrets.TWITCH_GAME_ID }}
+          TWITCH_GAME_NAME: ${{ vars.TWITCH_GAME_NAME || secrets.TWITCH_GAME_NAME }}
+          # Optional settings (repository variables); empty means the default
+          DISCORD_ROLE_ID: ${{ vars.DISCORD_ROLE_ID }}
+          MIN_VIEWERS: ${{ vars.MIN_VIEWERS }}
+          STREAM_LANGUAGES: ${{ vars.STREAM_LANGUAGES }}
+          TITLE_KEYWORDS: ${{ vars.TITLE_KEYWORDS }}
+          ALLOWED_STREAMERS: ${{ vars.ALLOWED_STREAMERS }}
+          BLOCKED_STREAMERS: ${{ vars.BLOCKED_STREAMERS }}
+          RESTART_COOLDOWN_MINUTES: ${{ vars.RESTART_COOLDOWN_MINUTES }}
+          FRESH_START_MAX_AGE_MINUTES: ${{ vars.FRESH_START_MAX_AGE_MINUTES }}
         run: node index.js
 
-      # 3. Save the new history invisibly for the next run
+      # 3. Save the updated history for the next run
       - name: Save cache
         uses: actions/cache/save@v4
         if: always()
         with:
           path: notified.json
           key: bot-state-${{ github.run_id }}
+
+      # 4. Delete older history caches so only the newest one is kept
+      - name: Delete old caches
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh cache list --key bot-state- --sort created_at --order desc --limit 100 --json id --jq '.[1:][].id' \
+            | xargs -r -n1 gh cache delete

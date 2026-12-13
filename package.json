@@ -1,3 +1,12 @@
 {
-  "type": "module"
+  "name": "twitch-category-alert-bot-for-discord",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test \"test/*.test.js\""
+  }
 }
